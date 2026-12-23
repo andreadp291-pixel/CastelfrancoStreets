@@ -108,7 +108,7 @@ const Progetti = (() => {
   }
 
   // ─── Pezzi SVG ───
-  const C = { asfalto: '#686b6f', rialzo: '#7e2636', rampa: '#5f1a28', bianco: '#fff', giallo: '#f2c230', blu: '#2f6fb5', rosso: '#b04a38', marciapiede: '#cbc6bc', cordolo: '#8b877f', verde: '#86a873', scuro: '#1c1b19' };
+  const C = { asfalto: '#686b6f', rialzo: '#8d621e', rampa: '#6b4a17', bianco: '#fff', giallo: '#f2c230', blu: '#2f6fb5', rosso: '#b04a38', marciapiede: '#cbc6bc', cordolo: '#8b877f', verde: '#86a873', scuro: '#1c1b19' };
   const path = (p, closed) => 'M' + p.map(q => f(q[0]) + ' ' + f(q[1])).join('L') + (closed ? 'Z' : '');
   const line = (p, w, color, dash, more = '') => `<path d="${isRing(p) ? path(p.slice(0, -1), true) : path(p)}" fill="none" stroke="${color}" stroke-width="${f(w)}"${dash ? ` stroke-dasharray="${dash}"` : ''} stroke-linejoin="round" ${more}/>`;
   const area = (p, fill, stroke, w = .15) => `<path d="${path(p, true)}" fill="${fill}" stroke="${stroke}" stroke-width="${w}" stroke-linejoin="round"/>`;
@@ -1139,7 +1139,7 @@ const Progetti = (() => {
       if (hit && T.geo === 'point') add(T.z, i, `<circle cx="${f(it.p[0][0])}" cy="${f(it.p[0][1])}" r="${f(Math.max(hit / 2, .5))}" fill="transparent"/>`);
       else if (hit && T.geo !== 'area') add(T.z, i, line(p, Math.max(num(it.w), hit), 'transparent'));
     });
-    // l'asfalto dentro l'incrocio rialzato si ridisegna in bordeaux, sotto alle strisce che ci sono già
+    // l'asfalto dentro l'incrocio rialzato si ridisegna in marrone, sotto alle strisce che ci sono già
     const paved = lifted.size ? parts.filter(([z, body]) => z < 27 && body.includes(C.asfalto)) : [];
     list.forEach(({ it, i }) => {
       const o = lifted.get(it);

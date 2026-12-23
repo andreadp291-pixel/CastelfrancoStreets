@@ -781,7 +781,7 @@ button.plan-row:hover { background: #f7f6f3; }
 #activeLegendsPanel.show { display: flex; }
 /* con il pannello laterale aperto la legenda gli sta accanto; sul telefono non c'è posto e si nasconde */
 body:has(#infoPanel.active, #legendPanel.active) #activeLegendsPanel { right: calc(26px + var(--panel-w)); }
-@media (max-width: 680px) { body:has(#infoPanel.active, #legendPanel.active) #activeLegendsPanel { display: none; } }
+@media (max-width: 680px) { body:has(#infoPanel.active, #legendPanel.active, .acc-popup) #activeLegendsPanel { display: none; } }
 #activeLegendsHeader {
   display: flex; align-items: center; justify-content: space-between;
   padding: 11px 13px;
@@ -939,6 +939,18 @@ body:has(#infoPanel.active, #legendPanel.active) #activeLegendsPanel { right: ca
       display: block;
     }
     .legend-line.dashed { border-top-style: dashed; }
+    .legend-count { margin-left: auto; color: var(--text-light); font-size: 12.5px; white-space: nowrap; }
+    .acc-rank { color: #fff; font-size: 13.5px; margin-top: 2px; }
+    .leaflet-popup.acc-popup .leaflet-popup-content > div.popup-section { padding-bottom: 14px; }
+    .acc-popup .btn { width: 100%; margin-top: 12px; }
+    .acc-total { font-size: 15px; color: var(--text-main); }
+    .acc-total strong { font-size: 30px; line-height: 1.1; }
+    .acc-row { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; align-items: baseline; margin-top: 9px; font-size: 14px; color: var(--text-main); }
+    .acc-row strong { font-size: 16px; }
+    .acc-row small { font-weight: 400; color: var(--text-light); }
+    .acc-bar { grid-column: 1 / -1; height: 6px; background: #ebe8e2; }
+    .acc-bar i { display: block; height: 100%; }
+    .acc-none, .acc-note { color: var(--text-light); font-size: 13px; }
     .legend-gradient-bar {
       height: 10px;
       border-radius: 999px;
@@ -1951,6 +1963,19 @@ body:has(#infoPanel.active, #legendPanel.active) #activeLegendsPanel { right: ca
     <div class="legend-note">Il numero è il traffico in un giorno feriale, in migliaia di veicoli (novembre 2023, PUT 2024). V85: velocità che l'85% dei veicoli non supera.</div>
   </div>
 
+  <div class="legend-section" data-layer="lyr-sinistri">
+    <div class="legend-section-title">Sinistri per via, 2022–2026</div>
+    <select class="radar-metric" aria-label="Colora le vie per"></select>
+    <div class="legend-list"></div>
+    <div class="legend-section-title" style="margin-top:14px">Etichette: velocità V85</div>
+    <div class="legend-list">
+      <div class="legend-item"><span class="cat-dot" style="background:#dc2626"></span><span>Oltre il limite di 10 km/h o più</span></div>
+      <div class="legend-item"><span class="cat-dot" style="background:#b45309"></span><span>Oltre il limite di meno di 10 km/h</span></div>
+      <div class="legend-item"><span class="cat-dot" style="background:#15803d"></span><span>Entro il limite</span></div>
+    </div>
+    <div class="legend-note">Il colore vale per l'intera via: il punto di ogni sinistro non è noto. Solo le 14 vie nelle classifiche del Comune (prime 10 per misura, centro abitato); il 2026 è parziale.</div>
+  </div>
+
   <div class="legend-section" data-layer="lyr-scuole_fs">
     <div class="legend-section-title">Scuole → stazione FS</div>
     <div class="legend-list">
@@ -2546,10 +2571,11 @@ body:has(#infoPanel.active, #legendPanel.active) #activeLegendsPanel { right: ca
     // per ogni layer attivo che possiede una legenda colori (clonata dal
     // <template id="legendTemplates">, non duplicata qui in JS). ───
     // 'lyr-paths' non è un checkbox: è attivo se lo è Ciclabili o Pedonali.
-    const LEGEND_LAYER_IDS = ['lyr-manutenzioni', 'lyr-radar', 'lyr-scuole_fs', 'lyr-scuole_bus', 'lyr-traffic', 'lyr-trafficflow', 'lyr-paths', 'lyr-crossing', 'lyr-maxspeed', 'lyr-hgv', 'lyr-strade_ref', 'lyr-fontane', 'lyr-parking'];
+    const LEGEND_LAYER_IDS = ['lyr-manutenzioni', 'lyr-radar', 'lyr-sinistri', 'lyr-scuole_fs', 'lyr-scuole_bus', 'lyr-traffic', 'lyr-trafficflow', 'lyr-paths', 'lyr-crossing', 'lyr-maxspeed', 'lyr-hgv', 'lyr-strade_ref', 'lyr-fontane', 'lyr-parking'];
     const TRAFFIC_LAYERS = ['radar', 'sinistri', 'scuole_fs', 'scuole_bus']; // dal server, solo dopo il login
     let trafficData = null;
     let radarMetric = ''; // misura che colora i radar: indice in trafficData.metriche, '' = V85 rispetto al limite
+    let accidentMetric = 0; // misura che colora le vie dei sinistri: indice in ACCIDENT_METRICS
     function updateActiveLegends() {
       const body = document.getElementById('activeLegendsBody');
       const templateContent = document.getElementById('legendTemplates').content;
@@ -2562,6 +2588,7 @@ body:has(#infoPanel.active, #legendPanel.active) #activeLegendsPanel { right: ca
         if (!section) return;
         body.appendChild(section.cloneNode(true));
         if (id === 'lyr-radar') fillRadarLegend(body.lastElementChild);
+        if (id === 'lyr-sinistri') fillAccidentLegend(body.lastElementChild);
         anyActive = true;
       });
       document.getElementById('activeLegendsPanel').classList.toggle('show', anyActive);
@@ -7037,6 +7064,7 @@ body:has(#infoPanel.active, #legendPanel.active) #activeLegendsPanel { right: ca
       if (trafficUrl) URL.revokeObjectURL(trafficUrl);
       trafficUrl = trafficData = null;
       radarMetric = '';
+      accidentMetric = 0;
       if (document.getElementById('radarCard')) closePanel('infoPanel');
       TRAFFIC_LAYERS.forEach(name => {
         layers[name].clearLayers();
@@ -7049,6 +7077,7 @@ body:has(#infoPanel.active, #legendPanel.active) #activeLegendsPanel { right: ca
     // radar: [id, via, lat, lng, veicoli/giorno feriale, % pesanti, V85, limite (null = incerto)]
     // sinistri: [via, lat, lng, totale, con feriti, con pedoni o ciclisti feriti]
     // vie: tracciato di ogni via dei sinistri (OSM), a pezzi di punti [lat, lng]
+    // postazioni: radar di ogni via dei sinistri, prima quello nel centro abitato (il solo confrontabile con i sinistri)
     // metriche: valori [testo, posizione 0–1 tra minimo e massimo] nello stesso ordine di radar
     // scuole: s = scuole con i percorsi ps/pt [1 se su strada, punti] e gli attraversamenti xs/xt (indici in c)
     const itNum = n => n.toLocaleString('it-IT');
@@ -7075,12 +7104,59 @@ body:has(#infoPanel.active, #legendPanel.active) #activeLegendsPanel { right: ca
       drawRadars();
       drawSchoolRoutes();
       updateActiveLegends();
-      trafficData.sinistri.forEach(a => {
-        const popup = `
-          <div class="popup-header-container" style="background:#b91c1c"><div class="popup-title">${escapeHtml(a[0])}</div></div>
-          <div class="popup-section"><span class="label">Sinistri</span><span class="val">${accidentText(a)}</span></div>`;
-        L.polyline(trafficData.vie[a[0]], { color: '#dc2626', weight: 7, opacity: .8 }).bindPopup(popup).addTo(layers.sinistri);
+      drawAccidents();
+    }
+    // Sinistri: classi di colore dalla più alta; from = da quanti sinistri in su
+    const ACCIDENT_METRICS = [
+      { name: 'Sinistri totali', what: 'per sinistri', classes: [[25, '25 o più'], [12, 'Da 12 a 24'], [0, 'Meno di 12']] },
+      { name: 'Sinistri con feriti', what: 'per sinistri con feriti', classes: [[15, '15 o più'], [10, 'Da 10 a 14'], [0, 'Meno di 10']] },
+      { name: 'Con pedoni o ciclisti feriti', what: 'per pedoni e ciclisti feriti', classes: [[7, '7 o più'], [5, '5 o 6'], [0, 'Meno di 5']] }
+    ];
+    const ACCIDENT_STYLES = [{ color: '#7f1d1d', weight: 9 }, { color: '#dc2626', weight: 7 }, { color: '#f87171', weight: 5 }], ACCIDENT_NONE = { color: '#64748b', weight: 4 };
+    const accidentStyle = (n, metric) => n === null ? ACCIDENT_NONE : ACCIDENT_STYLES[ACCIDENT_METRICS[metric].classes.findIndex(([from]) => n >= from)];
+    const streetRadars = name => (trafficData.postazioni[name] || []).map(id => trafficData.radar.find(r => r[0] === id));
+    function accidentCard(a) {
+      const [name, , , total, injured, weak] = a, n = a[3 + accidentMetric];
+      const rank = n !== null && 1 + trafficData.sinistri.filter(o => o[3 + accidentMetric] > n).length;
+      const tied = trafficData.sinistri.filter(o => o[3 + accidentMetric] === n).length > 1 ? ' a pari merito' : '';
+      const row = (label, value, color) => `<div class="acc-row"><span>${label}</span>${value === null ? '<span class="acc-none">fuori dalle prime 10</span>' : `<strong>${value}${total ? ` <small>${Math.round(value / total * 100)}%</small>` : ''}</strong>`}
+        ${value !== null && total ? `<div class="acc-bar"><i style="width:${value / total * 100}%;background:${color}"></i></div>` : ''}</div>`;
+      const radars = streetRadars(name);
+      return `
+        <div class="popup-header-container" style="background:#7f1d1d"><div><div class="popup-title">${escapeHtml(name)}</div>${rank ? `<div class="acc-rank">${rank}ª via${tied} ${ACCIDENT_METRICS[accidentMetric].what}</div>` : ''}</div></div>
+        <div class="popup-section">
+          ${total === null ? '<div class="acc-none">Totale non noto: fuori dalle prime 10 per sinistri</div>' : `<div class="acc-total"><strong>${total}</strong> sinistri</div>`}
+          ${row('Con feriti', injured, '#dc2626')}${row('Con pedoni o ciclisti feriti', weak, '#7f1d1d')}
+        </div>
+        <div class="popup-section"><span class="label">Velocità V85</span>
+          ${radars.map(([id, , , , , , v85, limit], i) => `<div class="acc-row"><span>${i ? `${id}, fuori dal centro abitato` : `Limite ${limit} km/h`}</span><strong style="color:${radarColor(v85, limit)}">${v85} km/h</strong></div>`).join('') || '<div class="acc-none">Non misurata: nessun radar sulla via</div>'}
+          <button type="button" class="btn main" data-street="${escapeHtml(name)}">Apri la scheda</button>
+        </div>
+        <div class="popup-section acc-note">Intera via, 2022–2026 (2026 parziale). Dati del Comune.</div>`;
+    }
+    function drawAccidents() {
+      layers.sinistri.clearLayers();
+      const streets = trafficData.sinistri.map(a => ({ a, line: trafficData.vie[a[0]], n: a[3 + accidentMetric], style: accidentStyle(a[3 + accidentMetric], accidentMetric) })).sort((x, y) => x.n - y.n);
+      // bordo bianco sotto a tutte, poi le vie con più sinistri sopra alle altre
+      streets.forEach(({ line, style }) => L.polyline(line, { color: '#fff', weight: style.weight + 4, opacity: .9, interactive: false }).addTo(layers.sinistri));
+      streets.forEach(({ a, line, n, style }) => {
+        const way = L.polyline(line, { ...style, opacity: 1 }).bindPopup(accidentCard(a), { maxWidth: 300, className: 'acc-popup', autoPanPaddingTopLeft: [12, 108] }).bindTooltip(`${escapeHtml(a[0])}${n === null ? '' : `: ${n}`}`, { sticky: true }).addTo(layers.sinistri);
+        way.on('popupopen', () => way.setStyle({ weight: style.weight + 4 })).on('popupclose', () => way.setStyle(style));
       });
+      // velocità misurata sulle stesse vie; con il layer radar acceso ci sono già le sue etichette
+      if (!document.getElementById('lyr-radar').checked) trafficData.sinistri.forEach(([name]) => streetRadars(name).forEach(([id, , lat, lng, , , v85, limit]) =>
+        L.marker([lat, lng], { title: `${name}, ${id}: V85 ${v85} km/h, limite ${limit}`, icon: L.divIcon({ className: '', iconSize: [58, 22], html: `<div class="radar-pill" style="background:${radarColor(v85, limit)}">${v85} km/h</div>` }) })
+          .on('click', () => showStreet(name)).addTo(layers.sinistri)));
+    }
+    document.getElementById('lyr-radar').addEventListener('change', () => { if (trafficData) drawAccidents(); });
+    function fillAccidentLegend(section) {
+      if (!trafficData) return;
+      const select = section.querySelector('select'), values = trafficData.sinistri.map(a => a[3 + accidentMetric]);
+      ACCIDENT_METRICS.forEach((m, i) => select.add(new Option(m.name, i)));
+      select.value = accidentMetric;
+      select.addEventListener('change', () => { accidentMetric = +select.value; drawAccidents(); updateActiveLegends(); });
+      const item = (style, label) => { const n = values.filter(v => accidentStyle(v, accidentMetric) === style).length; return n ? `<div class="legend-item"><span class="legend-line" style="border-color:${style.color};border-top-width:${style.weight}px"></span><span>${label}</span><span class="legend-count">${n} ${n === 1 ? 'via' : 'vie'}</span></div>` : ''; };
+      section.querySelector('.legend-list').innerHTML = ACCIDENT_METRICS[accidentMetric].classes.map(([, label], i) => item(ACCIDENT_STYLES[i], label)).join('') + item(ACCIDENT_NONE, 'Fuori dalle prime 10');
     }
     // Stessa scala dello studio: chiaro = valore basso, scuro = alto
     const scaleColor = (t, hue) => `hsl(${hue},${Math.round(62 + 16 * t)}%,${(88 - 54 * t).toFixed(1)}%)`;
@@ -7138,17 +7214,27 @@ body:has(#infoPanel.active, #legendPanel.active) #activeLegendsPanel { right: ca
       const layerBox = document.getElementById('lyr-radar');
       if (!layerBox.checked) layerBox.click();
       if (move) map.setView([r[2], r[3]], Math.max(map.getZoom(), 16));
-      showInfoCard(r[1], id, radarColor(r[6], r[7]), '<div id="radarCard"><div class="stats-loading" role="status"><span class="spinner"></span>Carico la scheda…</div></div>');
+      const street = Object.keys(trafficData.postazioni).find(name => trafficData.postazioni[name].includes(id));
+      showStudyCard(street || r[1], street ? 'Sinistri e velocità' : id, street ? '#7f1d1d' : radarColor(r[6], r[7]), `?radar=${id}`, radarText(r));
+    }
+    // Scheda unica di una via: sinistri e, dove ci sono, le postazioni radar
+    function showStreet(name) {
+      const a = trafficData?.sinistri.find(x => x[0] === name);
+      if (a) showStudyCard(name, 'Sinistri e velocità', '#7f1d1d', '?' + new URLSearchParams({ via: name }), accidentText(a));
+    }
+    async function showStudyCard(title, badge, color, query, summary) {
+      map.closePopup();
+      showInfoCard(title, badge, color, '<div id="radarCard"><div class="stats-loading" role="status"><span class="spinner"></span>Carico la scheda…</div></div>');
       const box = document.getElementById('radarCard');
       let url;
       try { url = await studyUrl(); } catch (err) {
-        box.innerHTML = `<div class="stats-missing">Scheda completa non disponibile: il server non risponde.</div><div class="rd-card"><div class="val">${radarText(r)}</div></div>`;
+        box.innerHTML = `<div class="stats-missing">Scheda completa non disponibile: il server non risponde.</div><div class="rd-card"><div class="val">${escapeHtml(summary)}</div></div>`;
         return;
       }
       if (!url || !box.isConnected) return;
       const frame = document.createElement('iframe');
-      frame.title = `Scheda ${id} ${r[1]}`;
-      frame.dataset.query = `?radar=${id}`;
+      frame.title = `Scheda ${badge} ${title}`;
+      frame.dataset.query = query;
       frame.src = url + '#scheda';
       frame.addEventListener('load', () => {
         const body = frame.contentDocument.body;
@@ -7160,6 +7246,8 @@ body:has(#infoPanel.active, #legendPanel.active) #activeLegendsPanel { right: ca
     document.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-radar]');
       if (btn) showRadar(btn.dataset.radar);
+      const street = e.target.closest('[data-street]');
+      if (street) showStreet(street.dataset.street);
     });
 
     // ─── Pianificazione interventi (sotto login: tutti leggono, moderatori e superadmin modificano) ───
