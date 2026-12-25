@@ -2619,6 +2619,8 @@ body:has(#infoPanel.active, #legendPanel.active) #activeLegendsPanel { right: ca
       chev.setAttribute('data-lucide', panel.classList.contains('collapsed') ? 'chevron-right' : 'chevron-down');
       lucide.createIcons();
     });
+    // Su telefono la legenda coprirebbe la mappa: parte chiusa
+    if (matchMedia('(max-width: 680px)').matches) document.getElementById('activeLegendsHeader').click();
     updateActiveLegends();
 
     // ─── Percorsi ciclopedonali: nessun checkbox proprio, agganciati a
