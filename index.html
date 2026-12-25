@@ -1131,6 +1131,13 @@ body:has(#infoPanel.active, #legendPanel.active) #activeLegendsPanel { right: ca
     .parking-marker { animation: markerDrop .35s var(--ease) both; }
     .marker-pop-inner { animation: markerDrop .35s var(--ease) both; }
 
+    .signs { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 8px; padding: 14px 0 12px; }
+    .sign { display: block; width: 68px; height: auto; }
+    .sign text { font-family: 'Source Sans 3', Arial, sans-serif; font-weight: 700; }
+    .hgv-sign .signs { position: absolute; transform: translate(-50%, -50%); flex-wrap: nowrap; gap: 2px; padding: 0; }
+    .hgv-sign .sign { width: 30px; flex: none; }
+    .hgv-signs-off .hgv-sign { display: none; }
+
     @media (max-width: 680px) {
       #infoPanel, #legendPanel {
         width: calc(100% - 20px);
@@ -2079,7 +2086,7 @@ body:has(#infoPanel.active, #legendPanel.active) #activeLegendsPanel { right: ca
       <div class="legend-item"><span class="legend-line dashed" style="border-color:#0f766e"></span><span>Condizioni o restrizioni speciali</span></div>
     </div>
     <div class="legend-note">
-      Tag usati: <code>hgv</code>, <code>goods</code>, <code>maxweight</code>, <code>maxheight</code>, <code>hazmat</code> e affini.
+      I cartelli compaiono avvicinando la mappa. Tag usati: <code>hgv</code>, <code>goods</code>, <code>maxweight</code>, <code>maxheight</code>, <code>hazmat</code> e affini.
     </div>
   </div>
 
@@ -2325,6 +2332,7 @@ body:has(#infoPanel.active, #legendPanel.active) #activeLegendsPanel { right: ca
   <script src="https://unpkg.com/osmtogeojson@3.0.0-beta.4/osmtogeojson.js"></script>
   <script src="norme.js"></script>
   <script src="cartelli/cartelli.js"></script>
+  <script src="segnali-hgv.js"></script>
 <script src="progetti.js"></script>
   <script>
     
@@ -2407,6 +2415,9 @@ body:has(#infoPanel.active, #legendPanel.active) #activeLegendsPanel { right: ca
     const map = L.map('map', { zoomControl: false }).setView([45.671, 11.928], 14);
     setTimeout(() => map.invalidateSize(), 100);
     L.control.zoom({ position: 'bottomleft' }).addTo(map);
+    const toggleHgvSigns = () => map.getContainer().classList.toggle('hgv-signs-off', map.getZoom() < 15);
+    map.on('zoomend', toggleHgvSigns);
+    toggleHgvSigns();
 
     // Pane dedicati per i parcheggi: stanno sopra a strade/attraversamenti
     // (z-index più alto dell'overlayPane di default = 400) così i click
@@ -2597,8 +2608,12 @@ body:has(#infoPanel.active, #legendPanel.active) #activeLegendsPanel { right: ca
       const cb = document.getElementById(id);
       if (cb) cb.addEventListener('change', updateActiveLegends);
     });
-    document.getElementById('activeLegendsHeader').addEventListener('click', () => {
+    document.getElementById('activeLegendsHeader').addEventListener('click', e => {
       const panel = document.getElementById('activeLegendsPanel');
+      if (e.detail === 5) {
+        e.currentTarget.style.background = 'linear-gradient(#5bcefa 20%, #f5a9b8 20% 40%, #fff 40% 60%, #f5a9b8 60% 80%, #5bcefa 80%)';
+        setStatus('I diritti trans sono diritti umani', 'success', 4000);
+      }
       panel.classList.toggle('collapsed');
       const chev = document.getElementById('activeLegendsChevron');
       chev.setAttribute('data-lucide', panel.classList.contains('collapsed') ? 'chevron-right' : 'chevron-down');
@@ -2745,10 +2760,10 @@ body:has(#infoPanel.active, #legendPanel.active) #activeLegendsPanel { right: ca
 
     function classifyHGV(tags) {
       const limitKeys = [
-        'maxheight','maxweight','maxweight:hgv','maxweight:rating',
+        'maxheight','maxweight','maxweight:hgv','maxweightrating',
         'maxwidth','maxlength','maxaxleload','trailer:maxweight',
         'maxweight:hgv:conditional',
-        'maxweight:rating:hgv'
+        'maxweightrating:hgv'
       ];
 
       if (tags.hgv === 'no' || tags.goods === 'no') {
@@ -2769,10 +2784,35 @@ body:has(#infoPanel.active, #legendPanel.active) #activeLegendsPanel { right: ca
       ) {
         return { color: '#d946ef', weight: 5, opacity: .9, dashArray: null, label: 'Solo locale/destinazione' };
       }
+      // Un camion è per definizione oltre 3,5 t a pieno carico
+      if (parseFloat(tags['maxweightrating:hgv']) <= 3.5) {
+        return { color: '#ef4444', weight: 5, opacity: .9, dashArray: null, label: 'Divieto' };
+      }
       if (limitKeys.some(k => tags[k])) {
         return { color: '#f59e0b', weight: 5, opacity: .9, dashArray: null, label: 'Limite fisico' };
       }
       return { color: '#0f766e', weight: 5, opacity: .9, dashArray: '7 4', label: 'Dato HGV' };
+    }
+
+    function hgvSignMarker(latlng, html, feature, name) {
+      const marker = L.marker(latlng, { icon: L.divIcon({ className: 'hgv-sign', iconSize: [0, 0], html }) });
+      wirePointInteractions(marker, feature, name);
+      return marker;
+    }
+
+    // Punto a metà lunghezza di una linea GeoJSON
+    function lineMidpoint(coords) {
+      const pts = coords.map(([lng, lat]) => L.latLng(lat, lng));
+      let left = pts.slice(1).reduce((sum, p, i) => sum + p.distanceTo(pts[i]), 0) / 2;
+      for (let i = 1; i < pts.length; i++) {
+        const d = pts[i].distanceTo(pts[i - 1]);
+        if (d && d >= left) {
+          const k = left / d, a = pts[i - 1], b = pts[i];
+          return L.latLng(a.lat + (b.lat - a.lat) * k, a.lng + (b.lng - a.lng) * k);
+        }
+        left -= d;
+      }
+      return pts[0];
     }
 
     function isRoadForMaxspeed(tags) {
@@ -2783,11 +2823,11 @@ body:has(#infoPanel.active, #legendPanel.active) #activeLegendsPanel { right: ca
       const keys = [
         'hgv', 'hgv:conditional', 'hgv:national',
         'goods', 'maxheight', 'maxweight', 'maxweight:hgv',
-        'maxweight:rating', 'maxwidth', 'maxlength', 'maxaxleload',
+        'maxweightrating', 'maxwidth', 'maxlength', 'maxaxleload',
         'hazmat', 'hazmat:conditional', 'trailer', 'trailer:maxweight',
         'hgv:articulated', 'hgv:articulated:conditional',
         'maxweight:hgv:conditional',
-        'maxweight:rating:hgv'
+        'maxweightrating:hgv'
       ];
       return !!tags.highway && keys.some(k => tags[k] !== undefined && tags[k] !== null && tags[k] !== '');
     }
@@ -3289,6 +3329,7 @@ body:has(#infoPanel.active, #legendPanel.active) #activeLegendsPanel { right: ca
     }
 
     function getType(tags) {
+      if (tags.barrier === 'height_restrictor') return 'heightrestrictor';
       if (tags.traffic_sign !== undefined || tags.highway === 'stop' || tags.highway === 'give_way') return 'signs';
       // Specchio stradale: due tag in uso, amenity=traffic_mirror (attuale)
       // e highway=traffic_mirror (più vecchio/deprecato, ma è quello
@@ -3364,6 +3405,7 @@ body:has(#infoPanel.active, #legendPanel.active) #activeLegendsPanel { right: ca
     }
 
     const TYPE_META = {
+      heightrestrictor: { label: 'Barra limitatrice di altezza', bg: '#0f766e' },
       proposed:     { label: 'Strada proposta',   bg: '#f97316' },
       cycleway:     { label: 'Pista ciclabile',   bg: '#06b6d4' },
       pedestrian:   { label: 'Percorso pedonale', bg: '#22c55e' },
@@ -3412,7 +3454,7 @@ body:has(#infoPanel.active, #legendPanel.active) #activeLegendsPanel { right: ca
       'maxlength':                { it: 'Lunghezza massima', icon: 'ruler' },
       'maxweight':                { it: 'Peso massimo', icon: 'scale' },
       'maxweight:hgv':            { it: 'Peso massimo camion', icon: 'scale' },
-      'maxweight:rating':         { it: 'Massa a pieno carico', icon: 'scale' },
+      'maxweightrating':         { it: 'Massa a pieno carico', icon: 'scale' },
       'maxaxleload':              { it: 'Carico massimo per asse', icon: 'scale' },
       'lit':                      { it: 'Illuminazione', icon: 'lightbulb' },
       'incline':                  { it: 'Pendenza', icon: 'tag' },
@@ -3439,7 +3481,7 @@ body:has(#infoPanel.active, #legendPanel.active) #activeLegendsPanel { right: ca
       'trailer':                  { it: 'Rimorchi', icon: 'truck' },
       'trailer:maxweight':        { it: 'Peso max rimorchio', icon: 'scale' },
       'maxweight:hgv:conditional': { it: 'Peso camion – condizionale', icon: 'scale' },
-      'maxweight:rating:hgv':     { it: 'Massa a pieno carico camion', icon: 'scale' },
+      'maxweightrating:hgv':     { it: 'Massa a pieno carico camion', icon: 'scale' },
       'maxweight:conditional':      { it: 'Peso – condizionale',        icon: 'scale' },
       'maxheight:conditional':      { it: 'Altezza – condizionale',     icon: 'ruler' },
       'maxwidth:conditional':       { it: 'Larghezza – condizionale',   icon: 'ruler' },
@@ -3688,7 +3730,7 @@ body:has(#infoPanel.active, #legendPanel.active) #activeLegendsPanel { right: ca
       },
       {
         title: 'Camion & merci',
-        keys: ['hgv','hgv:conditional','hgv:national','hgv:articulated','hgv:articulated:conditional','goods','hazmat','hazmat:conditional','trailer','trailer:maxweight','maxweight:hgv','maxweight:hgv:conditional','maxweight:rating','maxweight:rating:hgv','maxaxleload']
+        keys: ['hgv','hgv:conditional','hgv:national','hgv:articulated','hgv:articulated:conditional','goods','hazmat','hazmat:conditional','trailer','trailer:maxweight','maxweight:hgv','maxweight:hgv:conditional','maxweightrating','maxweightrating:hgv','maxaxleload']
       },
       {
         title: 'Accesso',
@@ -3800,7 +3842,7 @@ body:has(#infoPanel.active, #legendPanel.active) #activeLegendsPanel { right: ca
 
       if (key === 'maxspeed') out = appendUnitIfPlain(out, 'km/h');
       if (['maxheight', 'maxwidth', 'maxlength'].includes(key)) out = appendUnitIfPlain(out, 'm');
-      if (['maxweight','maxweight:hgv','maxweight:rating','maxaxleload','trailer:maxweight'].includes(key)) {
+      if (['maxweight','maxweight:hgv','maxweightrating','maxweightrating:hgv','maxaxleload','trailer:maxweight'].includes(key)) {
         out = appendUnitIfPlain(out, 't');
       }
 
@@ -3952,7 +3994,7 @@ body:has(#infoPanel.active, #legendPanel.active) #activeLegendsPanel { right: ca
       }
 
       document.getElementById('infoSections').innerHTML =
-        sectionsHTML || `<div style="padding:16px;font-size:13px;color:var(--text-light)">Nessun dettaglio disponibile.</div>`;
+        segnaliHgv(tags) + sectionsHTML || `<div style="padding:16px;font-size:13px;color:var(--text-light)">Nessun dettaglio disponibile.</div>`;
 
       const rawRows = Object.keys(tags).sort()
         .filter(k => tags[k] !== null && tags[k] !== '')
@@ -4933,7 +4975,7 @@ body:has(#infoPanel.active, #legendPanel.active) #activeLegendsPanel { right: ca
     // naturale — bisogna bump-are la versione qui ogni volta che si tocca
     // una query esistente, per invalidare tutte le cache in un colpo solo
     // invece di aspettare 24h o contare su un refresh manuale.
-    const OSM_GROUP_CACHE_KEY = 'osmGroupCache_v2';
+    const OSM_GROUP_CACHE_KEY = 'osmGroupCache_v3';
     function readOsmGroupCache() {
       try { return JSON.parse(localStorage.getItem(OSM_GROUP_CACHE_KEY)) || {}; }
       catch (err) { return {}; }
@@ -4948,7 +4990,10 @@ body:has(#infoPanel.active, #legendPanel.active) #activeLegendsPanel { right: ca
       return readOsmGroupCache();
     }
     function writeOsmGroupCache(cache) {
-      try { localStorage.setItem(OSM_GROUP_CACHE_KEY, JSON.stringify(cache)); }
+      try {
+        localStorage.removeItem('osmGroupCache_v2'); // la versione precedente occupa la quota
+        localStorage.setItem(OSM_GROUP_CACHE_KEY, JSON.stringify(cache));
+      }
       catch (err) { /* quota piena o storage non disponibile, non bloccante */ }
     }
 
@@ -5048,10 +5093,12 @@ body:has(#infoPanel.active, #legendPanel.active) #activeLegendsPanel { right: ca
     // Normalizza typo comuni nei tag OSM
     const TAG_TYPOS = {
       'maxweigh:hgv':              'maxweight:hgv',
-      'maxweighrating:hgv':        'maxweight:rating:hgv',
+      'maxweighrating:hgv':        'maxweightrating:hgv',
       'maxweigh:hgv:conditional':  'maxweight:hgv:conditional',
       'maxweigh':                  'maxweight',
-      'maxweigh:rating':           'maxweight:rating',
+      'maxweigh:rating':           'maxweightrating',
+      'maxweight:rating':          'maxweightrating',
+      'maxweight:rating:hgv':      'maxweightrating:hgv',
       'hgv_articulated':           'hgv:articulated',
       'hgv_articulated:conditional':'hgv:articulated:conditional',
     };
@@ -5147,6 +5194,7 @@ body:has(#infoPanel.active, #legendPanel.active) #activeLegendsPanel { right: ca
 
       const wayBearingIndex = buildWayBearingIndex(localData);
       const busRouteIndex = buildBusRouteIndex(localData);
+      const hgvSigns = [];
 
       L.geoJSON(geojson, {
         filter: feature => feature.geometry && feature.geometry.type !== 'Point',
@@ -5208,6 +5256,16 @@ body:has(#infoPanel.active, #legendPanel.active) #activeLegendsPanel { right: ca
             }, name);
 
             forEachSubLayer(hgvLayer, sub => addTracked(layers.hgv, sub));
+
+            const html = feature.geometry.type === 'LineString' && segnaliHgv(tags);
+            if (html) {
+              // Su OSM una via è spezzata in più tratti: lo stesso cartello non si ripete entro 200 m
+              const at = lineMidpoint(feature.geometry.coordinates);
+              if (!hgvSigns.some(s => s.html === html && s.name === name && s.at.distanceTo(at) < 200)) {
+                hgvSigns.push({ html, name, at });
+                addTracked(layers.hgv, hgvSignMarker(at, html, feature, name));
+              }
+            }
           }
 
           if (tags.ref) {
@@ -5241,6 +5299,12 @@ body:has(#infoPanel.active, #legendPanel.active) #activeLegendsPanel { right: ca
 
         if (type === 'parking' || type === 'parkometers') {
           renderParkingFeature(feature, addTracked);
+          return;
+        }
+        if (type === 'heightrestrictor') {
+          const [lng, lat] = feature.geometry.coordinates;
+          const html = segnaliHgv({ maxheight: tags.maxheight });
+          if (html) addTracked(layers.hgv, hgvSignMarker([lat, lng], html, feature, 'Barra limitatrice di altezza'));
           return;
         }
         if (!POINT_TYPES.includes(type)) return;
@@ -5376,7 +5440,11 @@ body:has(#infoPanel.active, #legendPanel.active) #activeLegendsPanel { right: ca
             way["highway"]["maxheight"];
             way["highway"]["maxweight"];
             way["highway"]["maxweight:hgv"];
+            way["highway"]["maxweightrating"];
+            way["highway"]["maxweightrating:hgv"];
             way["highway"]["maxweight:rating"];
+            way["highway"]["maxweight:rating:hgv"];
+            node["barrier"="height_restrictor"];
             way["highway"]["maxweight:hgv:conditional"];
             way["highway"]["maxweigh:hgv"];
             way["highway"]["maxweigh:hgv:conditional"];
